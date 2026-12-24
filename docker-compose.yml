@@ -31,6 +31,7 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     ports: ["5672:5672", "15672:15672"]
+    volumes: [rabbitmqdata:/var/lib/rabbitmq]
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -41,6 +42,11 @@ services:
     profiles: ["infra", "full"]
     ports: ["11434:11434"]
     volumes: [ollama:/root/.ollama]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     # one time: docker compose exec ollama ollama pull llama3.2:3b
 
   api:
@@ -92,3 +98,4 @@ services:
 volumes:
   sqldata:
   ollama:
+  rabbitmqdata:
