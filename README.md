@@ -234,6 +234,29 @@ npx ng serve                            # http://localhost:4200
 - The issues add the features, one milestone at a time.
 - The Compose `full` profile works after you add the Dockerfiles.
 - `DEVELOPMENT_GUIDE.md` has the full setup and fixes for common problems.
+### Windows PowerShell setup notes
+
+- Ensure .NET 10 SDK and Node.js 22 LTS are installed and active.
+- Use `Copy-Item .env.example .env` to create the local environment file.
+- Replace placeholder passwords and generate a random JWT signing key of at least 32 characters. Never commit `.env`.
+- If PowerShell blocks npm scripts, use `npm.cmd ci` and `npx.cmd ng serve` instead.
+- Run the backend and frontend in separate terminals.
+- At the scaffold stage, Swagger may display "No operations defined in spec!", and Angular displays its default welcome page. Both are expected.
+- If RabbitMQ exits during initial startup, inspect its logs using `docker compose logs --tail=50 rabbitmq`. If necessary, try `docker compose restart rabbitmq` and verify its health using `docker compose ps -a`.
+
+### Scaffold verification
+
+Run the following commands from the repository root:
+
+```bash
+dotnet build
+dotnet test
+dotnet format --verify-no-changes
+dotnet list src/ParkEasy.Domain reference
+dotnet list src/ParkEasy.Domain package
+```
+
+The build should report zero warnings and errors, all tests should pass, formatting should pass, and the Domain project should have no project or package references.
 
 ## Solution structure
 
