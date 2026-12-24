@@ -1,6 +1,8 @@
+
 # ParkEasy local stack
 #   docker compose --profile infra up -d   # SQL Server, RabbitMQ, Ollama
 #   docker compose --profile full up -d    # everything (after the Dockerfile issues are done)
+
 name: parkeasy
 
 x-dotnet-env: &dotnet-env
@@ -23,6 +25,7 @@ services:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q 'SELECT 1' || exit 1"]
       interval: 10s
       retries: 10
+      start_period: 30s
 
   rabbitmq:
     image: rabbitmq:3-management
@@ -42,6 +45,12 @@ services:
     ports: ["11434:11434"]
     volumes: [ollama:/root/.ollama]
     # one time: docker compose exec ollama ollama pull llama3.2:3b
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
 
   api:
     build: { context: ., dockerfile: src/ParkEasy.Api/Dockerfile }
@@ -61,9 +70,11 @@ services:
       sqlserver: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health/ready || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/ready || exit 1"]
       interval: 15s
+      timeout: 5s
       retries: 5
+      start_period: 30s
     restart: unless-stopped
 
   billingservice:

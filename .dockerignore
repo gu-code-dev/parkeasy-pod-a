@@ -1,0 +1,15 @@
+
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/node_modules/
+**/dist/
+**/coverage/
+.git/
+.github/
+.env
+.env.*
+!.env.example
+*.user
+*.suo
