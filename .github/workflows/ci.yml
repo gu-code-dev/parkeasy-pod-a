@@ -1,63 +1,132 @@
 name: CI
 
+# Run CI for pull requests targeting dev or main
+# Also run CI when code is pushed to main
 on:
   pull_request:
     branches: [dev, main]
   push:
     branches: [main]
 
+# Global environment variables
 env:
   DOTNET_NOLOGO: true
   Llm__Provider: Fake
 
 jobs:
+
+  # ==============================
+  # Backend CI Pipeline
+  # ==============================
   backend:
     runs-on: ubuntu-latest
+
     steps:
+      # Checkout repository code
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+
+      # Install required .NET SDK
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      # Restore backend dependencies
       - run: dotnet restore
+
+      # Build backend in Release mode
       - run: dotnet build --no-restore -c Release
+
+      # Verify backend code formatting
       - run: dotnet format --verify-no-changes --no-restore
+
+      # Run backend tests and collect code coverage
       - name: Test with coverage (Testcontainers uses the runner's Docker)
         run: dotnet test --no-build -c Release --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults
+
+      # Upload test results and coverage artifacts
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-results, path: TestResults }
 
+      # Publish backend test results summary (Issue #3)
+      - name: Publish test summary
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Content $env:GITHUB_STEP_SUMMARY "## Backend Test Results"
+
+          $files = Get-ChildItem -Path TestResults -Filter *.trx -Recurse -ErrorAction SilentlyContinue
+
+          if (-not $files) {
+            Add-Content $env:GITHUB_STEP_SUMMARY "No test results found."
+          }
+
+          foreach ($file in $files) {
+            [xml]$result = Get-Content -Raw -LiteralPath $file.FullName
+            $counts = $result.TestRun.ResultSummary.Counters
+
+            Add-Content $env:GITHUB_STEP_SUMMARY "### $($file.Name)"
+            Add-Content $env:GITHUB_STEP_SUMMARY "- Total: $($counts.total)"
+            Add-Content $env:GITHUB_STEP_SUMMARY "- Passed: $($counts.passed)"
+            Add-Content $env:GITHUB_STEP_SUMMARY "- Failed: $($counts.failed)"
+            Add-Content $env:GITHUB_STEP_SUMMARY "- Executed: $($counts.executed)"
+          }
+
+  # ==============================
+  # Frontend CI Pipeline
+  # ==============================
   frontend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web/parkeasy-web } }
+
     steps:
+      # Checkout repository code
       - uses: actions/checkout@v4
+
+      # Install Node.js and configure npm cache
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
           cache: npm
           cache-dependency-path: web/parkeasy-web/package-lock.json
+
+      # Install frontend dependencies
       - run: npm ci
-      # Add `npx ng lint` here after `ng add angular-eslint` (see the CI issue)
+
+      # Check Angular code quality using ESLint (Issue #3)
+      - run: npx ng lint
+
+      # Run Angular unit tests
       - run: npx ng test --watch=false --browsers=ChromeHeadless
+
+      # Build Angular application for production
       - run: npx ng build --configuration production
+
+  # ==============================
+  # ML Model Quality Gate
+  # ==============================
 
   # Switched on in M5 by setting the repository variable ENABLE_MODEL_GATE=true
   model-gate:
     if: ${{ vars.ENABLE_MODEL_GATE == 'true' }}
     runs-on: ubuntu-latest
     needs: backend
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: global.json }
+
       - name: Generate data and train
         run: |
           dotnet run --project tools/ParkEasy.DataGen -c Release -- generate --seed 42 --out data/generated
           dotnet run --project src/ParkEasy.ML.Trainer -c Release -- train-all --data data/generated --out models
+
       - name: Check metrics against the quality gate
         run: dotnet run --project src/ParkEasy.ML.Trainer -c Release -- gate --metrics models/metrics.json
+
       - uses: actions/upload-artifact@v4
         with: { name: models, path: models }
 
