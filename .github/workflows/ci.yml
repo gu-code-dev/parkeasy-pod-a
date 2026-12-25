@@ -63,7 +63,7 @@ jobs:
           }
 
           foreach ($file in $files) {
-            [xml]$result = Get-Content -Raw $file.FullName
+            [xml]$result = Get-Content -Raw -LiteralPath $file.FullName
             $counts = $result.TestRun.ResultSummary.Counters
 
             Add-Content $env:GITHUB_STEP_SUMMARY "### $($file.Name)"
