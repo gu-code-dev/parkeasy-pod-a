@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+
 using ParkEasy.DataGen.Models;
 
 namespace ParkEasy.DataGen;

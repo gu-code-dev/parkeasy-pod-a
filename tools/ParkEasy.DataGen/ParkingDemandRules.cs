@@ -46,33 +46,33 @@ public static class ParkingDemandRules
                 return 0.10;
         }
     }
-public static bool IsFestivalDay(DateTime date)
-{
-    DateTime festivalStart = new DateTime(2026, 11, 5);
-    DateTime festivalEnd = new DateTime(2026, 11, 11);
+    public static bool IsFestivalDay(DateTime date)
+    {
+        DateTime festivalStart = new DateTime(2026, 11, 5);
+        DateTime festivalEnd = new DateTime(2026, 11, 11);
 
-    return date.Date >= festivalStart &&
-           date.Date <= festivalEnd;
-}
+        return date.Date >= festivalStart &&
+               date.Date <= festivalEnd;
+    }
 
-public static bool IsRainyDay(Random rng, double rainProbability)
-{
-    return rng.NextDouble() < rainProbability;
-}
+    public static bool IsRainyDay(Random rng, double rainProbability)
+    {
+        return rng.NextDouble() < rainProbability;
+    }
 
-public static double GetAdjustedDemand(
-    double demand,
-    string vehicleType,
-    bool isFestival,
-    bool isRainy,
-    DataGenOptions options)
-{
-    if (isFestival && vehicleType == "Car")
-        demand *= options.FestivalMultiplier;
+    public static double GetAdjustedDemand(
+        double demand,
+        string vehicleType,
+        bool isFestival,
+        bool isRainy,
+        DataGenOptions options)
+    {
+        if (isFestival && vehicleType == "Car")
+            demand *= options.FestivalMultiplier;
 
-    if (isRainy && vehicleType == "TwoWheeler")
-        demand *= options.RainTwoWheelerMultiplier;
+        if (isRainy && vehicleType == "TwoWheeler")
+            demand *= options.RainTwoWheelerMultiplier;
 
-    return demand;
-}
+        return demand;
+    }
 }

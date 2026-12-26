@@ -1,5 +1,6 @@
-using ParkEasy.DataGen.Models;
 using Microsoft.Extensions.Options;
+
+using ParkEasy.DataGen.Models;
 
 namespace ParkEasy.DataGen;
 
