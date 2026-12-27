@@ -102,19 +102,19 @@ public sealed class Booking
     public void Confirm() => Status = Status switch
     {
         BookingStatus.Pending => BookingStatus.Confirmed,
-        _ => throw new InvalidOperationException($"Cannot conform booking in '{Status}' status.")
+        _ => throw new InvalidOperationException($"Cannot confirm booking in '{Status}' status.")
     };
 
     public void CheckIn() => Status = Status switch
     {
         BookingStatus.Confirmed => BookingStatus.CheckedIn,
-        _ => throw new InvalidOperationException($"Cannot conform booking in '{Status}' status.")
+        _ => throw new InvalidOperationException($"Cannot check in booking in '{Status}' status.")
     };
 
     public void Cancel() => Status = Status switch
     {
         BookingStatus.Pending or BookingStatus.Confirmed => BookingStatus.Cancelled,
-        _ => throw new InvalidOperationException($"Cannot conform booking in '{Status}' status.")
+        _ => throw new InvalidOperationException($"Cannot cancel booking in '{Status}' status.")
     };
 
     public Invoice CheckOut(Tariff tariff, DateTimeOffset? actualEnd = null)
@@ -122,7 +122,7 @@ public sealed class Booking
         Status = Status switch
         {
             BookingStatus.CheckedIn => BookingStatus.CheckedOut,
-            _ => throw new InvalidOperationException($"Cannot conform booking in '{Status}' status.")
+            _ => throw new InvalidOperationException($"Cannot check out booking in '{Status}' status.")
         };
 
         var stay = actualEnd is { } end && end > Window.Start
