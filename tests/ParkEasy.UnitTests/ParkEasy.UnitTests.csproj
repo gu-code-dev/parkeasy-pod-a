@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ParkEasy.Domain\ParkEasy.Domain.csproj" />
     <ProjectReference Include="..\..\src\ParkEasy.Application\ParkEasy.Application.csproj" />
+    <ProjectReference Include="..\..\tools\ParkEasy.DataGen\ParkEasy.DataGen.csproj" />
   </ItemGroup>
 
 </Project>
