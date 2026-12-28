@@ -30,11 +30,20 @@ public sealed class Booking
         get; private set;
     }
 
-    // Kitne baje se kitne baje tak ki booking hai
-    public TimeRange Window
+    // Booking kab start hogi (SQL column: StartTime)
+    public DateTimeOffset StartTime
     {
         get; private set;
     }
+
+    // Booking kab khatam hogi (SQL column: EndTime)
+    public DateTimeOffset EndTime
+    {
+        get; private set;
+    }
+
+    // Kitne baje se kitne baje tak ki booking hai (StartTime aur EndTime se banta hai)
+    public TimeRange Window => new(StartTime, EndTime);
 
     // Current status (private set taaki bahar se koi rule skip na kare)
     public BookingStatus Status
@@ -52,12 +61,13 @@ public sealed class Booking
     public IReadOnlyCollection<object> DomainEvents =>
     _domainEvents.AsReadOnly();
 
-    private Booking(Guid slotId, Guid vehicleId, TimeRange window)
+    private Booking(Guid slotId, Guid vehicleId, DateTimeOffset startTime, DateTimeOffset endTime)
     {
         Id = Guid.NewGuid();
         SlotId = slotId;
         VehicleId = vehicleId;
-        Window = window;
+        StartTime = startTime;
+        EndTime = endTime;
         Status = BookingStatus.Pending;
     }
 
@@ -93,7 +103,7 @@ public sealed class Booking
             }
         }
 
-        var booking = new Booking(slotId, vehicleId, window);
+        var booking = new Booking(slotId, vehicleId, window.Start, window.End);
         booking._domainEvents.Add(new BookingCreated(booking.Id, slotId,
         vehicleId, window, DateTimeOffset.UtcNow));
         return booking;
