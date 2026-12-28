@@ -18,6 +18,7 @@ public class ParkEasyDbContext : DbContext
     public DbSet<Slot> Slots => Set<Slot>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<SensorEvent> SensorEvents => Set<SensorEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

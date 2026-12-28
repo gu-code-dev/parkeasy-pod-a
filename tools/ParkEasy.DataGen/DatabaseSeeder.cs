@@ -1,5 +1,4 @@
-﻿
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 
 using ParkEasy.Domain.Entities;
 using ParkEasy.Domain.Enums;

@@ -17,6 +17,7 @@ var options = builder.Configuration
 
 builder.Services.AddSingleton(options);
 builder.Services.AddTransient<ParkingHistoryGenerator>();
+builder.Services.AddScoped<DatabaseSeeder>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is missing in appsettings.json.");
@@ -29,6 +30,7 @@ using var host = builder.Build();
 if (args.Length == 0)
 {
     Console.WriteLine("Available commands:");
+    Console.WriteLine("seed");
     Console.WriteLine("generate --seed 42 --out data/generated");
     Console.WriteLine("import <csv-file-path>");
     Console.WriteLine("simulate");
@@ -39,6 +41,16 @@ string command = args[0].ToLowerInvariant();
 
 switch (command)
 {
+    case "seed":
+        using (var scope = host.Services.CreateScope())
+        {
+            var seeder = scope.ServiceProvider.GetRequiredService<DatabaseSeeder>();
+            await seeder.SeedParkingDataAsync();
+            await seeder.SeedVehiclesAsync();
+        }
+
+        break;
+
     case "generate":
 
         int seed = 42;
@@ -103,7 +115,7 @@ switch (command)
 
             if (!existingLots.Any())
             {
-                Console.WriteLine("Lots table is empty. Run DatabaseSeeder first.");
+                Console.WriteLine("Lots table is empty. Run 'dotnet run --project tools/ParkEasy.DataGen -- seed' first.");
                 return 1;
             }
 
@@ -224,6 +236,7 @@ switch (command)
 
     default:
         Console.WriteLine("Available commands:");
+        Console.WriteLine("seed");
         Console.WriteLine("generate --seed 42 --out data/generated");
         Console.WriteLine("import <csv-file-path>");
         Console.WriteLine("simulate");

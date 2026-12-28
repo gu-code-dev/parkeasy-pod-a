@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 using ParkEasy.Domain.Entities;
 using ParkEasy.Infrastructure.Persistence;
@@ -142,6 +143,20 @@ public sealed class SchemaConfigurationTests
         Assert.Equal(
             new[] { nameof(SensorEvent.SlotId), nameof(SensorEvent.OccurredAt) },
             sensorIndex.Properties.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void MigrationScript_ContainsOverlapIndexCheckConstraintAndRowVersion()
+    {
+        using ParkEasyDbContext db = CreateDbContext();
+        IMigrator migrator = db.GetService<IMigrator>();
+        string sql = migrator.GenerateScript();
+
+        Assert.Contains("CK_Bookings_EndTime_After_StartTime", sql);
+        Assert.Contains("[EndTime] > [StartTime]", sql);
+        Assert.Contains("CREATE INDEX [IX_Bookings_SlotId_StartTime_EndTime] ON [Bookings] ([SlotId], [StartTime], [EndTime]);", sql);
+        Assert.Contains("CREATE INDEX [IX_SensorEvents_SlotId_OccurredAt] ON [SensorEvents] ([SlotId], [OccurredAt]);", sql);
+        Assert.Contains("[RowVersion] rowversion", sql);
     }
 
     private static void AssertUniqueIndex(ParkEasyDbContext db, Type entityType, params string[] expectedProperties)
