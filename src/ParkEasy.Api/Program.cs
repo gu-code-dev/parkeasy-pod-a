@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+
 using ParkEasy.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
