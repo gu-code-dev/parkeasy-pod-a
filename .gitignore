@@ -480,5 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
-# ParkEasy generated datasets
+# ParkEasy generated parking datasets
 /data/generated/
+/data/bookings.csv
+/data/lots.csv
+/data/sensor_events.csv

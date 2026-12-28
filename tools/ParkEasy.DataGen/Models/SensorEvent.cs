@@ -1,8 +1,9 @@
 namespace ParkEasy.DataGen.Models;
 
-public record SensorEvent(
-    int LotId,
-    int SlotId,
+public sealed record SensorEvent(
+    Guid EventId,
+    Guid LotId,
+    Guid SlotId,
     DateTime Timestamp,
     bool IsOccupied
 );

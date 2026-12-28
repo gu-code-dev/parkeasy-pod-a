@@ -2,245 +2,430 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 using ParkEasy.DataGen;
-using ParkEasy.Domain.Entities;
-using ParkEasy.Domain.Enums;
-using ParkEasy.Domain.ValueObjects;
+using ParkEasy.DataGen.Configuration;
+using ParkEasy.DataGen.Services;
 using ParkEasy.Infrastructure.Persistence;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = Host.CreateApplicationBuilder(
+    new HostApplicationBuilderSettings
+    {
+        ContentRootPath = AppContext.BaseDirectory,
+        Args = []
+    }
+);
 
-var options = builder.Configuration
-    .GetSection("DataGen")
-    .Get<DataGenOptions>() ?? new DataGenOptions();
+builder.Services
+    .AddOptions<DataGenOptions>()
+    .Bind(builder.Configuration.GetSection("DataGen"))
+    .Validate(options => options.Months > 0,
+        "Months must be greater than zero.")
+    .Validate(options => options.LotCount > 0,
+        "LotCount must be greater than zero.")
+    .Validate(options => options.SlotsPerLot > 0,
+        "SlotsPerLot must be greater than zero.")
+    .Validate(options => options.SensorIntervalMilliseconds >= 0,
+        "Sensor interval cannot be negative.")
+    .Validate(options =>
+        double.IsFinite(options.SensorReplaySpeed) &&
+        options.SensorReplaySpeed > 0,
+        "Sensor replay speed must be greater than zero.")
+    .Validate(options =>
+        !string.IsNullOrWhiteSpace(options.OutputDirectory),
+        "Output directory is required.");
 
-builder.Services.AddSingleton(options);
-builder.Services.AddTransient<ParkingHistoryGenerator>();
-builder.Services.AddScoped<DatabaseSeeder>();
+// Command-line arguments
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is missing in appsettings.json.");
+string command = args.Length > 0
+    ? args[0].ToLowerInvariant()
+    : "help";
 
-builder.Services.AddDbContext<ParkEasyDbContext>(opt =>
-    opt.UseSqlServer(connectionString));
+int? seedOverride = null;
+string? outputOverride = null;
+
+if (command == "generate")
+{
+    for (int i = 1; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--seed":
+                if (i + 1 >= args.Length ||
+                    !int.TryParse(args[++i], out int seed))
+                {
+                    Console.Error.WriteLine("Invalid seed value.");
+                    return 1;
+                }
+
+                seedOverride = seed;
+                break;
+
+            case "--out":
+                if (i + 1 >= args.Length ||
+                    string.IsNullOrWhiteSpace(args[i + 1]) ||
+                    args[i + 1].StartsWith("--"))
+                {
+                    Console.Error.WriteLine(
+                        "Output directory is required."
+                    );
+
+                    return 1;
+                }
+
+                outputOverride = args[++i];
+                break;
+
+            default:
+                Console.Error.WriteLine(
+                    $"Unknown argument: {args[i]}"
+                );
+
+                return 1;
+        }
+    }
+}
+
+// Override appsettings.json using command-line values
+
+builder.Services.PostConfigure<DataGenOptions>(options =>
+{
+    if (seedOverride.HasValue)
+    {
+        options.Seed = seedOverride.Value;
+    }
+
+    if (outputOverride != null)
+    {
+        options.OutputDirectory = outputOverride;
+    }
+});
+
+// Dependency injection
+
+string? connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
+if (!string.IsNullOrWhiteSpace(connectionString))
+{
+    builder.Services.AddDbContext<ParkEasyDbContext>(opt =>
+        opt.UseSqlServer(connectionString));
+    builder.Services.AddScoped<DatabaseSeeder>();
+}
+
+builder.Services.AddSingleton<HistoryGenerator>();
+builder.Services.AddSingleton<CsvWriter>();
+builder.Services.AddSingleton<CsvImporter>();
+builder.Services.AddSingleton<SensorSimulator>();
+builder.Services.AddSingleton<SummaryService>();
 
 using var host = builder.Build();
 
-if (args.Length == 0)
-{
-    Console.WriteLine("Available commands:");
-    Console.WriteLine("seed");
-    Console.WriteLine("generate --seed 42 --out data/generated");
-    Console.WriteLine("import <csv-file-path>");
-    Console.WriteLine("simulate");
-    return 1;
-}
+var options = host.Services
+    .GetRequiredService<IOptions<DataGenOptions>>()
+    .Value;
 
-string command = args[0].ToLowerInvariant();
+var generator = host.Services
+    .GetRequiredService<HistoryGenerator>();
+
+var csvWriter = host.Services
+    .GetRequiredService<CsvWriter>();
+
+var csvImporter = host.Services
+    .GetRequiredService<CsvImporter>();
+
+var simulator = host.Services
+    .GetRequiredService<SensorSimulator>();
+
+var summaryService = host.Services
+    .GetRequiredService<SummaryService>();
+
+string repositoryRoot = FindRepositoryRoot();
+
+string outputDirectory = Path.GetFullPath(
+    Path.Combine(
+        repositoryRoot,
+        options.OutputDirectory
+    )
+);
+
+// Execute command
 
 switch (command)
 {
     case "seed":
-        using (var scope = host.Services.CreateScope())
         {
-            var seeder = scope.ServiceProvider.GetRequiredService<DatabaseSeeder>();
-            await seeder.SeedParkingDataAsync();
-            await seeder.SeedVehiclesAsync();
-        }
-
-        break;
-
-    case "generate":
-
-        int seed = 42;
-        string output = options.OutputDirectory;
-
-        for (int i = 1; i < args.Length; i++)
-        {
-            if (args[i] == "--seed" && i + 1 < args.Length && int.TryParse(args[i + 1], out int parsedSeed))
+            if (string.IsNullOrWhiteSpace(connectionString))
             {
-                seed = parsedSeed;
-                i++;
-            }
-            else if (args[i] == "--out" && i + 1 < args.Length)
-            {
-                output = args[i + 1];
-                i++;
-            }
-        }
+                Console.Error.WriteLine(
+                    "ConnectionStrings:DefaultConnection is missing in appsettings.json."
+                );
 
-        Directory.CreateDirectory(output);
-
-        var generator = host.Services.GetRequiredService<ParkingHistoryGenerator>();
-        var generatedBookings = generator.Generate(seed).ToList();
-
-        CsvWriter.WriteBookings(
-            Path.Combine(output, "bookings.csv"),
-            generatedBookings);
-
-        CsvWriter.WriteSensorEvents(
-            Path.Combine(output, "sensor_events.csv"),
-            generatedBookings);
-
-        Console.WriteLine("Data generation completed.");
-        Console.WriteLine($"Files saved in: {Path.GetFullPath(output)}");
-
-        DataSummary.PrintBookings(generatedBookings);
-
-        break;
-
-    case "import":
-
-        if (args.Length != 2 || !File.Exists(args[1]))
-        {
-            Console.WriteLine("Provide a valid CSV file path.");
-            return 1;
-        }
-
-        var records = CsvImporter.ReadBookings(args[1]).ToList();
-        DataSummary.PrintBookings(records);
-
-        using (var scope = host.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ParkEasyDbContext>();
-            db.ChangeTracker.AutoDetectChangesEnabled = false;
-
-            // Existing Lots aur Slots DB se load karo (duplicate error se bachne ke liye)
-            var existingLots = await db.Lots
-                .Include(l => l.Levels)
-                .ThenInclude(lv => lv.Slots)
-                .AsNoTracking()
-                .ToListAsync();
-
-            if (!existingLots.Any())
-            {
-                Console.WriteLine("Lots table is empty. Run 'dotnet run --project tools/ParkEasy.DataGen -- seed' first.");
                 return 1;
             }
 
-            // Lot ID mapping (e.g., 1 -> Office, 2 -> Mall, 3 -> Residential)
-            var lotIdMap = options.Lots.ToDictionary(
-                o => o.Id,
-                o => existingLots.First(l => l.Name.Contains(o.Type, StringComparison.OrdinalIgnoreCase)).Id
+            using var scope = host.Services.CreateScope();
+            var seeder = scope.ServiceProvider.GetRequiredService<DatabaseSeeder>();
+            await seeder.SeedParkingDataAsync();
+            await seeder.SeedVehiclesAsync();
+
+            break;
+        }
+
+    case "generate":
+        {
+            Console.WriteLine("Generating parking history...");
+
+            Console.WriteLine($"Seed: {options.Seed}");
+            Console.WriteLine($"Months: {options.Months}");
+
+            var result = generator.Generate();
+
+            csvWriter.Write(
+                outputDirectory,
+                result.Lots,
+                result.Bookings,
+                result.SensorEvents
             );
 
-            // (LotId, SlotCode) -> Slot Guid map
-            var slotMap = existingLots
-                .SelectMany(l => l.Levels.SelectMany(lv => lv.Slots.Select(s => new { LotId = l.Id, s.Code, s.Id })))
-                .ToDictionary(x => (x.LotId, x.Code), x => x.Id);
+            Console.WriteLine("Data generated successfully.");
 
-            // Vehicles aur Bookings batch mein insert karo
-            const int batchSize = 2000;
-            for (int i = 0; i < records.Count; i++)
-            {
-                var r = records[i];
-                var slotType = r.VehicleType.Equals("Two-wheeler", StringComparison.OrdinalIgnoreCase)
-                    ? SlotType.Compact
-                    : SlotType.Standard;
+            Console.WriteLine(
+                $"Output directory: {outputDirectory}"
+            );
 
-                var vehicle = new Vehicle($"SIM-{r.BookingId:D6}", slotType);
-                db.Vehicles.Add(vehicle);
+            Console.WriteLine(
+                $"Lots: {result.Lots.Count}"
+            );
 
-                var dbLotId = lotIdMap[r.LotId];
-                var slotCode = $"S{r.SlotId:D3}"; // DB format: S001, S002...
+            Console.WriteLine(
+                $"Bookings: {result.Bookings.Count}"
+            );
 
-                if (!slotMap.TryGetValue((dbLotId, slotCode), out var dbSlotId))
-                    continue;
+            Console.WriteLine(
+                $"Sensor Events: {result.SensorEvents.Count}"
+            );
 
-                var window = new TimeRange(
-                    new DateTimeOffset(DateTime.SpecifyKind(r.EntryTime, DateTimeKind.Utc)),
-                    new DateTimeOffset(DateTime.SpecifyKind(r.ExitTime, DateTimeKind.Utc)));
+            summaryService.PrintSummary(
+                result.Lots,
+                result.Bookings
+            );
 
-                var booking = Booking.Create(dbSlotId, vehicle.Id, window);
-                db.Bookings.Add(booking);
-
-                if ((i + 1) % batchSize == 0)
-                {
-                    await db.SaveChangesAsync();
-                    db.ChangeTracker.Clear();
-                    Console.WriteLine($"Imported {i + 1}/{records.Count} bookings...");
-                }
-            }
-
-            await db.SaveChangesAsync();
-            db.ChangeTracker.AutoDetectChangesEnabled = true;
+            break;
         }
-
-        Console.WriteLine("Database import completed.");
-
-        break;
 
     case "simulate":
-
-        string sensorPath = Path.Combine(
-            options.OutputDirectory, "sensor_events.csv");
-
-        if (!File.Exists(sensorPath))
         {
-            Console.WriteLine("Sensor data not found. Run generate first.");
-            return 1;
-        }
+            string sensorFilePath = Path.Combine(
+                outputDirectory,
+                "sensor_events.csv"
+            );
 
-        var simulator = new SensorSimulator();
-
-        var eventCounts = new Dictionary<bool, int>
-        {
-            [true] = 0,
-            [false] = 0
-        };
-
-        using (var cts = new CancellationTokenSource())
-        {
-            ConsoleCancelEventHandler cancelHandler = (sender, e) =>
+            if (!File.Exists(sensorFilePath))
             {
-                e.Cancel = true;
-                cts.Cancel();
+                Console.Error.WriteLine(
+                    "Sensor CSV file not found."
+                );
+
+                Console.Error.WriteLine(
+                    "Run generate before simulate."
+                );
+
+                return 1;
+            }
+
+            Console.WriteLine(
+                $"Reading sensor events from: {sensorFilePath}"
+            );
+
+            using var cancellation =
+                new CancellationTokenSource();
+
+            ConsoleCancelEventHandler handler = (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
             };
 
-            Console.CancelKeyPress += cancelHandler;
-
-            Console.WriteLine("Sensor simulation started.");
-            Console.WriteLine("Press Ctrl+C to stop.");
+            Console.CancelKeyPress += handler;
 
             try
             {
-                await foreach (var sensorEvent in
-                    simulator.Simulate(sensorPath, cts.Token))
-                {
-                    eventCounts[sensorEvent.IsOccupied]++;
+                var sensorEvents =
+                    csvImporter.ReadSensorEvents(sensorFilePath);
 
-                    string status = sensorEvent.IsOccupied
-                        ? "Occupied" : "Available";
-
-                    Console.WriteLine(
-                        $"{sensorEvent.Timestamp:yyyy-MM-dd HH:mm:ss} | Lot {sensorEvent.LotId} | Slot {sensorEvent.SlotId} | {status}");
-                }
+                await simulator.SimulateAsync(
+                    sensorEvents,
+                    cancellation.Token,
+                    alreadySorted: true
+                );
             }
-            catch (OperationCanceledException)
+            catch (InvalidDataException exception)
             {
-                Console.WriteLine("Simulation stopped.");
+                Console.Error.WriteLine(exception.Message);
+                return 1;
+            }
+            catch (IOException exception)
+            {
+                Console.Error.WriteLine(exception.Message);
+                return 1;
             }
             finally
             {
-                Console.CancelKeyPress -= cancelHandler;
+                Console.CancelKeyPress -= handler;
             }
+
+            break;
         }
 
-        Console.WriteLine("\n--- Sensor Simulation Summary ---");
-        Console.WriteLine($"Total events: {eventCounts.Values.Sum()}");
-        Console.WriteLine($"Occupied events: {eventCounts[true]}");
-        Console.WriteLine($"Available events: {eventCounts[false]}");
+    case "import":
+        {
+            string filePath = args.Length > 1
+                ? args[1]
+                : Path.Combine(
+                    outputDirectory,
+                    "bookings.csv"
+                );
 
-        break;
+            var result = csvImporter.ImportBookings(filePath);
+
+            Console.WriteLine("===== CSV IMPORT RESULT =====");
+
+            Console.WriteLine(
+                $"Valid Records: {result.Bookings.Count}"
+            );
+
+            Console.WriteLine(
+                $"Invalid Records: {result.Errors.Count}"
+            );
+
+            foreach (string error in result.Errors)
+            {
+                Console.WriteLine(error);
+            }
+
+            if (result.Errors.Count > 0)
+            {
+                return 1;
+            }
+
+            break;
+        }
+
+    case "summary":
+        {
+            var result = generator.Generate();
+
+            summaryService.PrintSummary(
+                result.Lots,
+                result.Bookings
+            );
+
+            break;
+        }
+
+    case "help":
+        {
+            PrintHelp();
+            break;
+        }
 
     default:
-        Console.WriteLine("Available commands:");
-        Console.WriteLine("seed");
-        Console.WriteLine("generate --seed 42 --out data/generated");
-        Console.WriteLine("import <csv-file-path>");
-        Console.WriteLine("simulate");
-        break;
+        {
+            Console.WriteLine(
+                $"Unknown command: {command}"
+            );
+
+            PrintHelp();
+
+            return 1;
+        }
 }
 
 return 0;
+
+// Find repository root
+
+static string FindRepositoryRoot()
+{
+    DirectoryInfo? directory =
+        new DirectoryInfo(AppContext.BaseDirectory);
+
+    while (directory != null)
+    {
+        if (File.Exists(
+            Path.Combine(directory.FullName, "ParkEasy.sln")))
+        {
+            return directory.FullName;
+        }
+
+        directory = directory.Parent;
+    }
+
+    return Directory.GetCurrentDirectory();
+}
+
+// Display available commands
+
+static void PrintHelp()
+{
+    Console.WriteLine("===== PARKEASY DATA GENERATOR =====");
+    Console.WriteLine();
+
+    Console.WriteLine("Available commands:");
+
+    Console.WriteLine(
+        "seed      - Seed Lots, Levels, Slots, and Vehicles into SQL Server"
+    );
+
+    Console.WriteLine(
+        "generate  - Generate parking history and CSV files"
+    );
+
+    Console.WriteLine(
+        "simulate  - Stream and replay existing sensor CSV events"
+    );
+
+    Console.WriteLine(
+        "import    - Import and validate booking CSV"
+    );
+
+    Console.WriteLine(
+        "summary   - Display parking statistics"
+    );
+
+    Console.WriteLine(
+        "help      - Display available commands"
+    );
+
+    Console.WriteLine();
+    Console.WriteLine("Generate options:");
+
+    Console.WriteLine(
+        "--seed <number>     Override the configured random seed"
+    );
+
+    Console.WriteLine(
+        "--out <directory>   Override the output directory"
+    );
+
+    Console.WriteLine();
+    Console.WriteLine("Examples:");
+
+    Console.WriteLine("seed");
+
+    Console.WriteLine(
+        "generate --seed 42 --out data/generated"
+    );
+
+    Console.WriteLine(
+        "generate --seed 43 --out data/generated"
+    );
+
+    Console.WriteLine(
+        "import data/generated/bookings.csv"
+    );
+
+    Console.WriteLine("simulate");
+    Console.WriteLine("summary");
+}
