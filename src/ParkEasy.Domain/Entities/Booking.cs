@@ -1,3 +1,4 @@
+
 using ParkEasy.Domain.Enums;
 using ParkEasy.Domain.Events;
 using ParkEasy.Domain.Exceptions;
@@ -50,8 +51,14 @@ public sealed class Booking
 
     // Bahar se sirf read kar sakte hain, modify nahi
     public IReadOnlyCollection<object> DomainEvents =>
-    _domainEvents.AsReadOnly();
+        _domainEvents.AsReadOnly();
 
+    // EF Core constructor: database se Booking load karne ke liye
+    private Booking()
+    {
+    }
+
+    // Existing constructor: new Booking create karne ke liye
     private Booking(Guid slotId, Guid vehicleId, TimeRange window)
     {
         Id = Guid.NewGuid();
@@ -70,13 +77,13 @@ public sealed class Booking
         if (slotId == Guid.Empty)
         {
             throw new ArgumentException("SlotId cannot be empty.",
-            nameof(slotId));
+                nameof(slotId));
         }
 
         if (vehicleId == Guid.Empty)
         {
             throw new ArgumentException("VehicleId cannot be empty.",
-            nameof(vehicleId));
+                nameof(vehicleId));
         }
 
         if (existingBookings is not null)
@@ -95,7 +102,8 @@ public sealed class Booking
 
         var booking = new Booking(slotId, vehicleId, window);
         booking._domainEvents.Add(new BookingCreated(booking.Id, slotId,
-        vehicleId, window, DateTimeOffset.UtcNow));
+            vehicleId, window, DateTimeOffset.UtcNow));
+
         return booking;
     }
 
@@ -132,8 +140,10 @@ public sealed class Booking
         var total = tariff.Calculate(stay);
         var now = DateTimeOffset.UtcNow;
         var invoice = new Invoice(Id, total, now);
+
         Invoice = invoice;
         _domainEvents.Add(new CheckedOut(Id, invoice.Id, total, now));
+
         return invoice;
     }
 }

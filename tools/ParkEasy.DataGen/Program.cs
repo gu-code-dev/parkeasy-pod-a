@@ -1,84 +1,80 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 
 using ParkEasy.DataGen;
+using ParkEasy.Domain.Entities;
+using ParkEasy.Domain.Enums;
+using ParkEasy.Domain.ValueObjects;
+using ParkEasy.Infrastructure.Persistence;
 
-var builder = Host.CreateApplicationBuilder(
-    new HostApplicationBuilderSettings
-    {
-        ContentRootPath = AppContext.BaseDirectory
-    });
+var builder = Host.CreateApplicationBuilder(args);
 
-builder.Services.Configure<DataGenOptions>(
-    builder.Configuration.GetSection("DataGen"));
+var options = builder.Configuration
+    .GetSection("DataGen")
+    .Get<DataGenOptions>() ?? new DataGenOptions();
 
+builder.Services.AddSingleton(options);
 builder.Services.AddTransient<ParkingHistoryGenerator>();
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is missing in appsettings.json.");
+
+builder.Services.AddDbContext<ParkEasyDbContext>(opt =>
+    opt.UseSqlServer(connectionString));
 
 using var host = builder.Build();
 
-var options = host.Services
-    .GetRequiredService<IOptions<DataGenOptions>>().Value;
+if (args.Length == 0)
+{
+    Console.WriteLine("Available commands:");
+    Console.WriteLine("generate --seed 42 --out data/generated");
+    Console.WriteLine("import <csv-file-path>");
+    Console.WriteLine("simulate");
+    return 1;
+}
 
-var command = args.Length > 0 ? args[0] : "help";
+string command = args[0].ToLowerInvariant();
 
 switch (command)
 {
     case "generate":
 
-        int seed = options.Seed;
+        int seed = 42;
         string output = options.OutputDirectory;
 
         for (int i = 1; i < args.Length; i++)
         {
-            switch (args[i])
+            if (args[i] == "--seed" && i + 1 < args.Length && int.TryParse(args[i + 1], out int parsedSeed))
             {
-                case "--seed":
-                    if (++i >= args.Length ||
-                        !int.TryParse(args[i], out seed))
-                    {
-                        Console.WriteLine("Invalid seed.");
-                        return 1;
-                    }
-                    break;
-
-                case "--out":
-                    if (++i >= args.Length ||
-                        string.IsNullOrWhiteSpace(args[i]))
-                    {
-                        Console.WriteLine("Invalid output directory.");
-                        return 1;
-                    }
-
-                    output = args[i];
-                    break;
-
-                default:
-                    Console.WriteLine($"Unknown argument: {args[i]}");
-                    return 1;
+                seed = parsedSeed;
+                i++;
+            }
+            else if (args[i] == "--out" && i + 1 < args.Length)
+            {
+                output = args[i + 1];
+                i++;
             }
         }
 
         Directory.CreateDirectory(output);
 
-        var generator = host.Services
-            .GetRequiredService<ParkingHistoryGenerator>();
-
-        Console.WriteLine($"Generating parking history with seed {seed}...");
+        var generator = host.Services.GetRequiredService<ParkingHistoryGenerator>();
+        var generatedBookings = generator.Generate(seed).ToList();
 
         CsvWriter.WriteBookings(
             Path.Combine(output, "bookings.csv"),
-            generator.Generate(seed));
+            generatedBookings);
 
         CsvWriter.WriteSensorEvents(
             Path.Combine(output, "sensor_events.csv"),
-            generator.Generate(seed));
+            generatedBookings);
 
         Console.WriteLine("Data generation completed.");
         Console.WriteLine($"Files saved in: {Path.GetFullPath(output)}");
 
-        DataSummary.PrintBookings(
-            generator.Generate(seed));
+        DataSummary.PrintBookings(generatedBookings);
 
         break;
 
@@ -90,10 +86,76 @@ switch (command)
             return 1;
         }
 
-        DataSummary.PrintBookings(
-            CsvImporter.ReadBookings(args[1]));
+        var records = CsvImporter.ReadBookings(args[1]).ToList();
+        DataSummary.PrintBookings(records);
 
-        Console.WriteLine("Import completed.");
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ParkEasyDbContext>();
+            db.ChangeTracker.AutoDetectChangesEnabled = false;
+
+            // Existing Lots aur Slots DB se load karo (duplicate error se bachne ke liye)
+            var existingLots = await db.Lots
+                .Include(l => l.Levels)
+                .ThenInclude(lv => lv.Slots)
+                .AsNoTracking()
+                .ToListAsync();
+
+            if (!existingLots.Any())
+            {
+                Console.WriteLine("Lots table is empty. Run DatabaseSeeder first.");
+                return 1;
+            }
+
+            // Lot ID mapping (e.g., 1 -> Office, 2 -> Mall, 3 -> Residential)
+            var lotIdMap = options.Lots.ToDictionary(
+                o => o.Id,
+                o => existingLots.First(l => l.Name.Contains(o.Type, StringComparison.OrdinalIgnoreCase)).Id
+            );
+
+            // (LotId, SlotCode) -> Slot Guid map
+            var slotMap = existingLots
+                .SelectMany(l => l.Levels.SelectMany(lv => lv.Slots.Select(s => new { LotId = l.Id, s.Code, s.Id })))
+                .ToDictionary(x => (x.LotId, x.Code), x => x.Id);
+
+            // Vehicles aur Bookings batch mein insert karo
+            const int batchSize = 2000;
+            for (int i = 0; i < records.Count; i++)
+            {
+                var r = records[i];
+                var slotType = r.VehicleType.Equals("Two-wheeler", StringComparison.OrdinalIgnoreCase)
+                    ? SlotType.Compact
+                    : SlotType.Standard;
+
+                var vehicle = new Vehicle($"SIM-{r.BookingId:D6}", slotType);
+                db.Vehicles.Add(vehicle);
+
+                var dbLotId = lotIdMap[r.LotId];
+                var slotCode = $"S{r.SlotId:D3}"; // DB format: S001, S002...
+
+                if (!slotMap.TryGetValue((dbLotId, slotCode), out var dbSlotId))
+                    continue;
+
+                var window = new TimeRange(
+                    new DateTimeOffset(DateTime.SpecifyKind(r.EntryTime, DateTimeKind.Utc)),
+                    new DateTimeOffset(DateTime.SpecifyKind(r.ExitTime, DateTimeKind.Utc)));
+
+                var booking = Booking.Create(dbSlotId, vehicle.Id, window);
+                db.Bookings.Add(booking);
+
+                if ((i + 1) % batchSize == 0)
+                {
+                    await db.SaveChangesAsync();
+                    db.ChangeTracker.Clear();
+                    Console.WriteLine($"Imported {i + 1}/{records.Count} bookings...");
+                }
+            }
+
+            await db.SaveChangesAsync();
+            db.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
+
+        Console.WriteLine("Database import completed.");
 
         break;
 
