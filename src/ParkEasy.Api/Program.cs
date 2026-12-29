@@ -1,4 +1,14 @@
+using Microsoft.EntityFrameworkCore;
+
+using ParkEasy.Infrastructure.Persistence;
+
 var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("Default");
+
+builder.Services.AddDbContext<ParkEasyDbContext>(options =>
+    options.UseSqlServer(connectionString, sql =>
+        sql.MigrationsAssembly(typeof(ParkEasyDbContext).Assembly.FullName)));
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
@@ -16,6 +26,14 @@ if (app.Environment.IsDevelopment())
 app.MapHealthChecks("/health/live");
 app.MapHealthChecks("/health/ready");
 app.MapControllers();
+
+if (args.Contains("--seed"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ParkEasyDbContext>();
+    await DbSeeder.SeedAsync(db);
+    return;
+}
 
 app.Run();
 

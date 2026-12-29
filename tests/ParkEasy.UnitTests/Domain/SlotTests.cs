@@ -35,4 +35,13 @@ public sealed class SlotTests
 
         Assert.False(slot.IsOccupied);
     }
+
+    [Fact]
+    public void Constructor_InitializesEmptyRowVersion()
+    {
+        var slot = new Slot(Guid.NewGuid(), "B-12", SlotType.Standard);
+
+        Assert.NotNull(slot.RowVersion);
+        Assert.Empty(slot.RowVersion);
+    }
 }

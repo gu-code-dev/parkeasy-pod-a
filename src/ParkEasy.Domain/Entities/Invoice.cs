@@ -26,6 +26,12 @@ public sealed class Invoice
         get; private set;
     }
 
+    // EF Core materialization ke liye private constructor (owned Money ko constructor se bind nahi karta).
+    private Invoice()
+    {
+        Total = Money.Zero();
+    }
+
     public Invoice(Guid bookingId, Money total, DateTimeOffset? issuedAt = null)
     {
         if (bookingId == Guid.Empty)

@@ -31,6 +31,11 @@ public sealed class Slot
     {
         get; private set;
     }
+    // SQL Server har update pe is value ko automatically change karta hai (optimistic concurrency control ke liye)
+    public byte[] RowVersion
+    {
+        get; private set;
+    } = [];
 
     public Slot(Guid levelId, string code, SlotType type)
     {
