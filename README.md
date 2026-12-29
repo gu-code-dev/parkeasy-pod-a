@@ -405,3 +405,45 @@ flowchart LR
 | 20: OWASP | M4 and M8 security review, including the LLM Top 10 |
 | 21: AI | M5 model training, M7 LLM features and AI-native UX |
 | 22: Agile | Board, standups, PR reviews and retros |
+
+## Database Reporting
+
+The following SQL objects support parking occupancy, revenue reports and tariff calculations:
+
+| SQL Object | Purpose |
+|---|---|
+| `vw_LiveOccupancy` | Total and occupied slots by lot, level and slot type |
+| `sp_DailyRevenue` | Daily invoice revenue for a selected parking lot |
+| `fn_TariffFor` | Parking charges based on slot type and duration |
+
+### Apply migrations
+
+```bash
+dotnet ef database update --project src/ParkEasy.Infrastructure --startup-project src/ParkEasy.Api
+```
+
+### Example queries
+
+```sql
+SELECT * FROM dbo.vw_LiveOccupancy;
+
+DECLARE @LotId UNIQUEIDENTIFIER;
+SELECT TOP 1 @LotId = Id FROM dbo.Lots;
+EXEC dbo.sp_DailyRevenue @LotId, '2026-12-29';
+
+SELECT dbo.fn_TariffFor('Standard', 150);
+```
+
+The tariff function uses reference rates from the existing tariff unit tests: 40 per hour for Compact and Standard, 200 flat for Large, and 40 per hour plus 50 surcharge for EV. Production rates are not yet confirmed.
+
+### Run reporting tests
+
+Ensure Docker is running, then execute:
+
+```bash
+dotnet test tests/ParkEasy.IntegrationTests --filter "FullyQualifiedName~ReportingTests"
+```
+
+The integration tests use an isolated SQL Server through Testcontainers and compare SQL reporting results with LINQ calculations.
+
+For indexing details and before/after query plans, see [Query Plans](docs/query-plans.md).
