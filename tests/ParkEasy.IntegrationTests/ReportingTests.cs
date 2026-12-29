@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,6 +57,14 @@ public class ReportingTests : IAsyncLifetime
         var db = scope.ServiceProvider
             .GetRequiredService<ParkEasyDbContext>();
 
+        var connection = new SqlConnectionStringBuilder(
+            container.GetConnectionString())
+        {
+            InitialCatalog = "ParkEasyReportingTests"
+        };
+
+        db.Database.SetConnectionString(connection.ConnectionString);
+
         await db.Database.MigrateAsync();
         await using var transaction =
             await db.Database.BeginTransactionAsync();
@@ -104,6 +113,14 @@ public class ReportingTests : IAsyncLifetime
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider
             .GetRequiredService<ParkEasyDbContext>();
+
+        var connection = new SqlConnectionStringBuilder(
+            container.GetConnectionString())
+        {
+            InitialCatalog = "ParkEasyReportingTests"
+        };
+
+        db.Database.SetConnectionString(connection.ConnectionString);
 
         await db.Database.MigrateAsync();
         await using var transaction =
