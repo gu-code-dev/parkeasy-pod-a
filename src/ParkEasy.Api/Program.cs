@@ -1,3 +1,6 @@
+using FluentValidation;
+using ParkEasy.Application.Lots;
+using ParkEasy.Application.Lots.Validators;
 using Microsoft.EntityFrameworkCore;
 
 using ParkEasy.Application.Gate;
@@ -15,12 +18,18 @@ builder.Services.AddDbContext<ParkEasyDbContext>(options =>
 // Register checkout repository and service
 builder.Services.AddScoped<ICheckOutRepository, CheckOutRepository>();
 builder.Services.AddScoped<CheckOutService>();
+builder.Services.AddScoped<ILotRepository, LotRepository>();
+builder.Services.AddScoped<LotService>();
+
+builder.Services.AddValidatorsFromAssemblyContaining<LotSearchRequestValidator>();
 
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {
