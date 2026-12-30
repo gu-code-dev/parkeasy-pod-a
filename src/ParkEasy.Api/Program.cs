@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 
+using ParkEasy.Application.Gate;
 using ParkEasy.Infrastructure.Persistence;
+using ParkEasy.Infrastructure.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,6 +11,10 @@ var connectionString = builder.Configuration.GetConnectionString("Default");
 builder.Services.AddDbContext<ParkEasyDbContext>(options =>
     options.UseSqlServer(connectionString, sql =>
         sql.MigrationsAssembly(typeof(ParkEasyDbContext).Assembly.FullName)));
+
+// Register checkout repository and service
+builder.Services.AddScoped<ICheckOutRepository, CheckOutRepository>();
+builder.Services.AddScoped<CheckOutService>();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
