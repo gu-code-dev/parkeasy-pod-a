@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
@@ -7,10 +8,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+using ParkEasy.Application.Lots.DTOs;
 using ParkEasy.Domain.Entities;
 using ParkEasy.Domain.Enums;
 using ParkEasy.Infrastructure.Persistence;
-using ParkEasy.Application.Lots.DTOs;
+
 using Testcontainers.MsSql;
 
 namespace ParkEasy.IntegrationTests;

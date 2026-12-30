@@ -1,5 +1,7 @@
 using FluentValidation;
+
 using Microsoft.AspNetCore.Mvc;
+
 using ParkEasy.Application.Lots;
 using ParkEasy.Application.Lots.DTOs;
 

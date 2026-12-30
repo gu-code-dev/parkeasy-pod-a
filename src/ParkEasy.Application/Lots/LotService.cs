@@ -1,4 +1,5 @@
 using FluentValidation;
+
 using ParkEasy.Application.Lots.DTOs;
 
 namespace ParkEasy.Application.Lots;

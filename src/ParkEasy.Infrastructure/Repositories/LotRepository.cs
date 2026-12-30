@@ -1,7 +1,8 @@
-using ParkEasy.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+
 using ParkEasy.Application.Lots;
 using ParkEasy.Application.Lots.DTOs;
+using ParkEasy.Domain.Enums;
 using ParkEasy.Infrastructure.Persistence;
 
 namespace ParkEasy.Infrastructure.Repositories;
@@ -46,7 +47,7 @@ public sealed class LotRepository : ILotRepository
                         (
                             !request.AvailableFrom.HasValue ||
                             (
-                                ( _dbContext.SensorEvents
+                                (_dbContext.SensorEvents
                                     .Where(sensor => sensor.SlotId == slot.Id)
                                     .OrderByDescending(sensor => sensor.OccurredAt)
                                     .Select(sensor => (bool?)sensor.IsOccupied)

@@ -1,9 +1,10 @@
 using FluentValidation;
-using ParkEasy.Application.Lots;
-using ParkEasy.Application.Lots.Validators;
+
 using Microsoft.EntityFrameworkCore;
 
 using ParkEasy.Application.Gate;
+using ParkEasy.Application.Lots;
+using ParkEasy.Application.Lots.Validators;
 using ParkEasy.Infrastructure.Persistence;
 using ParkEasy.Infrastructure.Repositories;
 
